@@ -20,7 +20,7 @@ const char *const NVS_NAMESPACE = "poma";
 // The wiring: which pin, bus and storage each part is given.
 PoemApp::PoemApp()
   : gauge_(Wire, board::FUEL_GAUGE_ADDR),
-    clock_(Wire),
+    clock_(Wire, board::RTC_SQW),
     light_(board::NEOPIXEL),
     library_(board::SD_CS, SPI),
     display_(board::EPD_DC, board::EPD_RESET, board::EPD_CS, board::EPD_SRAM_CS,
@@ -32,6 +32,7 @@ PoemApp::PoemApp()
 void PoemApp::begin() {
   board::deselectSpiDevices();
   buttons_.begin();
+  clock_.begin();
   // Written explicitly because a NeoPixel can keep its last colour across a
   // reset. update() takes it over from here.
   light_.set(false);
@@ -40,7 +41,7 @@ void PoemApp::begin() {
   Serial.begin(115200);
   // Development only: give the USB serial monitor up to 4 s to attach.
   for (uint32_t t0 = millis(); !Serial && millis() - t0 < 4000;) delay(10);
-  Serial.println("\n--- poma session 2 step 2: today from the date ---");
+  Serial.println("\n--- poma session 2 step 3: daily alarm ---");
 
   BatteryReading battery = gauge_.read();
   if (battery.known) {
@@ -48,7 +49,6 @@ void PoemApp::begin() {
   } else {
     Serial.println("Battery: gauge did not answer");
   }
-
 
   prefs_.begin(NVS_NAMESPACE);
   errors_.begin();
@@ -58,24 +58,19 @@ void PoemApp::begin() {
   // the card turns out to be bad, because the error screen needs the panel.
   display_.begin();
 
-  // Today's poem needs both the date and the number of poems. Without either
+  // Today's poem needs both the number of poems and the date. Without either
   // there is no "today", so only the error can be shown.
-  ClockReading clock = clock_.read();
-  int count = 0;
-  startupError_ = clock.error;
-  if (!startupError_) startupError_ = library_.count(count);
+  todayError_ = library_.count(poemCount_);
+  if (!todayError_) todayError_ = updateToday();
 
-  if (startupError_) {
-    Serial.printf("ERROR: %s. Buttons are off until the next reset.\n", startupError_);
+  if (todayError_) {
+    Serial.printf("ERROR: %s. Buttons are off until the next reset.\n", todayError_);
+  } else if (clock_.armDailyAlarm(calendar::CHANGE_HOUR)) {
+    // Re-armed on every boot, which also clears an alarm that went off while
+    // the board was not looking (HARDWARE.md §6.2).
+    Serial.printf("Daily alarm set for %02d:00.\n", calendar::CHANGE_HOUR);
   } else {
-    const DateTime &t = clock.time;
-    int day = calendar::dayNumber(t);
-    state_.begin(day, day % count);
-    Serial.printf("Clock: %04d-%02d-%02d %02d:%02d:%02d, calendar day %d.\n", t.year(),
-                  t.month(), t.day(), t.hour(), t.minute(), t.second(), day);
-    Serial.printf("%d poems. Today is poem %d. %s: poem %d.\n", count,
-                  state_.dailyIndex() + 1, state_.newDay() ? "New day, view reset" : "Restored view",
-                  state_.viewIndex() + 1);
+    Serial.println("WARNING: could not set the daily alarm.");
   }
 
   Serial.printf("First refresh in %lu s (boot counts as a refresh).\n",
@@ -88,7 +83,9 @@ void PoemApp::update() {
   // Lit for as long as the cooldown is running.
   light_.set(!display_.canRefresh());
 
-  if (!startupError_) {
+  if (!todayError_ && clock_.alarmFired()) onAlarm();
+
+  if (!todayError_) {
     Button button = buttons_.poll();
     if (button != Button::None) onButton(button);
   }
@@ -100,6 +97,37 @@ void PoemApp::update() {
     needsRefresh_ = false;  // one attempt per request, even if it fails
     refreshPanel();
   }
+}
+
+const char *PoemApp::updateToday() {
+  ClockReading clock = clock_.read();
+  if (clock.error) return clock.error;
+
+  const DateTime &t = clock.time;
+  int day = calendar::dayNumber(t);
+  state_.setToday(day, day % poemCount_);
+
+  Serial.printf("Clock: %04d-%02d-%02d %02d:%02d:%02d, calendar day %d.\n", t.year(), t.month(),
+                t.day(), t.hour(), t.minute(), t.second(), day);
+  Serial.printf("%d poems. Today is poem %d. %s: poem %d.\n", poemCount_,
+                state_.dailyIndex() + 1, state_.newDay() ? "New day, view reset" : "Restored view",
+                state_.viewIndex() + 1);
+  return nullptr;
+}
+
+// The 4 am alarm (HARDWARE.md §7: view_index = daily_index, refresh).
+void PoemApp::onAlarm() {
+  clock_.clearAlarm();
+  Serial.println("Alarm: the day has changed.");
+
+  todayError_ = updateToday();
+  if (todayError_) {
+    Serial.printf("ERROR: %s. Buttons are off until the next reset.\n", todayError_);
+  }
+
+  // Unlike a button press, the alarm is never dropped: if the cooldown is
+  // running, update() shows the new poem as soon as it ends.
+  needsRefresh_ = true;
 }
 
 // What each button means (HARDWARE.md §7). This is the only place that says.
@@ -161,7 +189,7 @@ void PoemApp::refreshPanel() {
     Serial.println("Battery: gauge did not answer, refreshing without a glyph");
   }
 
-  const char *err = startupError_;
+  const char *err = todayError_;
   if (!err) err = library_.load(state_.viewIndex(), bitmap_);
 
   if (!err) {

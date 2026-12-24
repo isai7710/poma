@@ -1,10 +1,10 @@
 // PoemApp — the device's behaviour.
 //
 // It owns one of each part and is the only class that knows how they work
-// together: what a button means, when to refresh, when the busy light is lit,
-// what a low battery prevents, and what happens when the card fails. The
-// parts do not know about each other. It is also the only class that prints
-// to Serial.
+// together: what a button means, what the daily alarm does, when to refresh,
+// when the busy light is lit, what a low battery prevents, and what happens
+// when the card or the clock fails. The parts do not know about each other.
+// It is also the only class that prints to Serial.
 //
 // The sketch calls begin() once from setup() and update() from loop().
 
@@ -31,6 +31,11 @@ public:
   void update();
 
 private:
+  // Reads the clock and works out today's poem; nullptr on success. Called at
+  // boot and when the daily alarm goes off.
+  const char *updateToday();
+
+  void onAlarm();
   void onButton(Button button);
 
   // One attempt to bring the panel up to date: battery -> card -> RAM ->
@@ -54,9 +59,12 @@ private:
 
   PoemBitmap bitmap_;  // the poem most recently read from the card
 
-  // Set if begin() could not count the poems. There is then no "today" and
-  // nothing to browse: the buttons are off and only the error can be shown.
-  const char *startupError_ = nullptr;
+  int poemCount_ = 0;  // counted once at boot
+
+  // Set if today's poem cannot be worked out (no card, no poems, no clock).
+  // There is then nothing to browse: the buttons and the alarm are ignored
+  // and only the error can be shown, until the next reset.
+  const char *todayError_ = nullptr;
 
   bool needsRefresh_ = true;  // true at boot: we cannot know what the panel shows
 };

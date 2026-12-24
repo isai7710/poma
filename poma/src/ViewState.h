@@ -7,10 +7,10 @@
 // Indexes are 0-based. The view can never go below the first poem or past
 // today's, so there is no peeking ahead.
 //
-// The day the view belongs to is saved with it. On the first begin() of a new
-// day the view goes back to today's poem: that is the daily reset of §7 ("RTC
-// alarm: view_index = daily_index"), and it also happens after a missed alarm
-// or a power cut that spans 4 am.
+// The day the view belongs to is saved with it. The first setToday() of a new
+// day puts the view back on today's poem: that is the daily reset of §7 ("RTC
+// alarm: view_index = daily_index"). Because it goes by the saved day, not by
+// the alarm, it also happens after a missed alarm or a power cut over 4 am.
 
 #pragma once
 
@@ -19,16 +19,17 @@
 
 class ViewState {
 public:
-  // The caller owns the NVS handle and must have opened it before begin().
+  // The caller owns the NVS handle and must have opened it before setToday().
   explicit ViewState(Preferences &prefs);
 
-  // day is the calendar day number (PoemCalendar), dailyIndex today's poem.
-  // Restores the saved view if it was saved today; otherwise (a new day, or
-  // the first boot ever) the view starts on today's poem. A saved value that
-  // is out of range for the card now inserted is clamped.
-  void begin(int day, int dailyIndex);
+  // Called at boot and again whenever the day may have changed. day is the
+  // calendar day number (PoemCalendar), dailyIndex today's poem. Restores the
+  // saved view if it was saved today; otherwise (a new day, or the first boot
+  // ever) the view moves to today's poem. A saved value that is out of range
+  // for the card now inserted is clamped.
+  void setToday(int day, int dailyIndex);
 
-  // True if begin() found a new day and moved the view to today's poem.
+  // True if the last setToday() found a new day and moved the view to today.
   bool newDay() const {
     return newDay_;
   }

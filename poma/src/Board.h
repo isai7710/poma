@@ -32,6 +32,7 @@ constexpr uint8_t BTN_C = 13;
 constexpr uint8_t NEOPIXEL = PIN_NEOPIXEL;
 constexpr uint8_t FUEL_GAUGE_ADDR = 0x36;  // MAX17048, found by a bus scan
 // The DS3231 RTC sits on the same I2C bus at 0x68, fixed inside RTClib.
+constexpr uint8_t RTC_SQW = 18;  // A0: the DS3231's alarm output, 10k pull-up to 3.3V
 
 // Drive every chip select on the shared SPI bus to "not selected".
 // Must run before the first SPI transaction of any kind (HARDWARE.md §5).

@@ -1,12 +1,17 @@
 // poma — Daily Poem E-Paper Device
 //
 // Show one pre-rendered poem a day from the SD card and browse earlier ones
-// with three buttons. Still always awake: deep sleep comes later in Session 2.
+// with three buttons. Still always awake: deep sleep comes later in Session 2,
+// so the alarm and the buttons are polled.
 //
 // On boot: read the date from the RTC and work out today's poem (poem 1 on
 // 25 Dec 2026, the next one each day at 4 am). On the first boot of a new day
 // the view goes to today's poem; otherwise view_index is restored from NVS.
-// That poem is shown once the refresh cooldown allows. Then poll three buttons:
+// That poem is shown once the refresh cooldown allows.
+//
+// At 4 am the RTC's alarm pulls SQW low; the firmware clears it and moves to
+// the new day's poem, as soon as the cooldown allows (the alarm is never
+// dropped). Then poll three buttons:
 //   A  next poem       (ceiling: today's poem, so no peeking ahead)
 //   B  back to today
 //   C  previous poem   (floor: the first poem)
@@ -34,7 +39,7 @@
 //   ErrorRecord      which error message is on the panel, persisted in NVS
 //   Buttons          the three buttons, polled and debounced
 //   FuelGauge        the MAX17048 battery monitor
-//   Clock            the DS3231 real-time clock (read only; see tools/set_clock/)
+//   Clock            the DS3231: the time (read only; see tools/set_clock/) and the 4 am alarm
 //   PoemCalendar     which calendar day a moment falls on
 //   BusyLight        the NeoPixel
 //   Board            pin numbers (HARDWARE.md §3)

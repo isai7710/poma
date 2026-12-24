@@ -8,7 +8,7 @@ const char *const NVS_KEY_DAY = "day";  // the calendar day the view was saved o
 ViewState::ViewState(Preferences &prefs)
   : prefs_(prefs) {}
 
-void ViewState::begin(int day, int dailyIndex) {
+void ViewState::setToday(int day, int dailyIndex) {
   dailyIndex_ = dailyIndex;
   newDay_ = prefs_.getInt(NVS_KEY_DAY, -1) != day;
   if (newDay_) {
