@@ -4,12 +4,9 @@
 #include <Wire.h>
 
 #include "Board.h"
+#include "PoemCalendar.h"
 
 namespace {
-// Session 1 only: "today" is hardcoded. The RTC supplies it in Session 2.
-// It is 5 rather than 0 so there are earlier poems to browse back to.
-const int DAY_INDEX = 5;
-
 // HARDWARE.md §8: below this, do not refresh. A brownout halfway through the
 // waveform leaves a corrupted image; skipping leaves the last good poem.
 const int BATTERY_MIN_MV = 3400;
@@ -43,7 +40,7 @@ void PoemApp::begin() {
   Serial.begin(115200);
   // Development only: give the USB serial monitor up to 4 s to attach.
   for (uint32_t t0 = millis(); !Serial && millis() - t0 < 4000;) delay(10);
-  Serial.println("\n--- poma session 2 step 1: clock ---");
+  Serial.println("\n--- poma session 2 step 2: today from the date ---");
 
   BatteryReading battery = gauge_.read();
   if (battery.known) {
@@ -52,16 +49,6 @@ void PoemApp::begin() {
     Serial.println("Battery: gauge did not answer");
   }
 
-  // Step 1 only reports the time. Nothing uses it yet: "today" is still
-  // DAY_INDEX until step 2.
-  ClockReading clock = clock_.read();
-  if (clock.error) {
-    Serial.printf("Clock: %s\n", clock.error);
-  } else {
-    const DateTime &t = clock.time;
-    Serial.printf("Clock: %04d-%02d-%02d %02d:%02d:%02d\n", t.year(), t.month(), t.day(),
-                  t.hour(), t.minute(), t.second());
-  }
 
   prefs_.begin(NVS_NAMESPACE);
   errors_.begin();
@@ -71,15 +58,24 @@ void PoemApp::begin() {
   // the card turns out to be bad, because the error screen needs the panel.
   display_.begin();
 
-  // How many poems are there? Needed once, to turn the day into an index.
+  // Today's poem needs both the date and the number of poems. Without either
+  // there is no "today", so only the error can be shown.
+  ClockReading clock = clock_.read();
   int count = 0;
-  startupError_ = library_.count(count);
+  startupError_ = clock.error;
+  if (!startupError_) startupError_ = library_.count(count);
+
   if (startupError_) {
     Serial.printf("ERROR: %s. Buttons are off until the next reset.\n", startupError_);
   } else {
-    state_.begin(DAY_INDEX % count);
-    Serial.printf("%d poems. Today is poem %d. Restored view: poem %d.\n", count,
-                  state_.dailyIndex() + 1, state_.viewIndex() + 1);
+    const DateTime &t = clock.time;
+    int day = calendar::dayNumber(t);
+    state_.begin(day, day % count);
+    Serial.printf("Clock: %04d-%02d-%02d %02d:%02d:%02d, calendar day %d.\n", t.year(),
+                  t.month(), t.day(), t.hour(), t.minute(), t.second(), day);
+    Serial.printf("%d poems. Today is poem %d. %s: poem %d.\n", count,
+                  state_.dailyIndex() + 1, state_.newDay() ? "New day, view reset" : "Restored view",
+                  state_.viewIndex() + 1);
   }
 
   Serial.printf("First refresh in %lu s (boot counts as a refresh).\n",

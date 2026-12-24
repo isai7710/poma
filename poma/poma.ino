@@ -1,10 +1,12 @@
 // poma — Daily Poem E-Paper Device
 //
-// Session 1 firmware: show one pre-rendered poem from the SD card and browse
-// earlier ones with three buttons.
+// Show one pre-rendered poem a day from the SD card and browse earlier ones
+// with three buttons. Still always awake: deep sleep comes later in Session 2.
 //
-// On boot: restore view_index from NVS and show that poem once the refresh
-// cooldown allows. Then poll three buttons:
+// On boot: read the date from the RTC and work out today's poem (poem 1 on
+// 25 Dec 2026, the next one each day at 4 am). On the first boot of a new day
+// the view goes to today's poem; otherwise view_index is restored from NVS.
+// That poem is shown once the refresh cooldown allows. Then poll three buttons:
 //   A  next poem       (ceiling: today's poem, so no peeking ahead)
 //   B  back to today
 //   C  previous poem   (floor: the first poem)
@@ -17,9 +19,10 @@
 // Before every refresh the battery is read. Below 3.4 V the refresh is
 // skipped; otherwise a small battery glyph is drawn top right over the poem.
 //
-// If the card fails (missing, no /poems folder, bad file) a one-line error
-// screen replaces the poem. Each failure gets one error refresh, not a loop:
-// the message on the panel is remembered in NVS and not drawn again.
+// If the card fails (missing, no /poems folder, bad file) or the clock is
+// missing or has lost its time, a one-line error screen replaces the poem.
+// Each failure gets one error refresh, not a loop: the message on the panel
+// is remembered in NVS and not drawn again.
 //
 // The code lives in src/, one class per part:
 //   PoemApp          the behaviour: ties the parts below together
@@ -32,6 +35,7 @@
 //   Buttons          the three buttons, polled and debounced
 //   FuelGauge        the MAX17048 battery monitor
 //   Clock            the DS3231 real-time clock (read only; see tools/set_clock/)
+//   PoemCalendar     which calendar day a moment falls on
 //   BusyLight        the NeoPixel
 //   Board            pin numbers (HARDWARE.md §3)
 

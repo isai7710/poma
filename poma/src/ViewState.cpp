@@ -2,14 +2,21 @@
 
 namespace {
 const char *const NVS_KEY_VIEW = "view";
+const char *const NVS_KEY_DAY = "day";  // the calendar day the view was saved on
 }  // namespace
 
 ViewState::ViewState(Preferences &prefs)
   : prefs_(prefs) {}
 
-void ViewState::begin(int dailyIndex) {
+void ViewState::begin(int day, int dailyIndex) {
   dailyIndex_ = dailyIndex;
-  viewIndex_ = constrain(prefs_.getInt(NVS_KEY_VIEW, dailyIndex_), 0, dailyIndex_);
+  newDay_ = prefs_.getInt(NVS_KEY_DAY, -1) != day;
+  if (newDay_) {
+    prefs_.putInt(NVS_KEY_DAY, day);
+    moveTo(dailyIndex_);
+  } else {
+    viewIndex_ = constrain(prefs_.getInt(NVS_KEY_VIEW, dailyIndex_), 0, dailyIndex_);
+  }
 }
 
 int ViewState::nextIndex() const {

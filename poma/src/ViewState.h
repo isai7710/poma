@@ -6,6 +6,11 @@
 //
 // Indexes are 0-based. The view can never go below the first poem or past
 // today's, so there is no peeking ahead.
+//
+// The day the view belongs to is saved with it. On the first begin() of a new
+// day the view goes back to today's poem: that is the daily reset of §7 ("RTC
+// alarm: view_index = daily_index"), and it also happens after a missed alarm
+// or a power cut that spans 4 am.
 
 #pragma once
 
@@ -17,10 +22,16 @@ public:
   // The caller owns the NVS handle and must have opened it before begin().
   explicit ViewState(Preferences &prefs);
 
-  // Restores the saved view. On the first boot ever there is no saved value,
-  // so the view starts on today's poem. A saved value that is out of range
-  // for the card now inserted is clamped.
-  void begin(int dailyIndex);
+  // day is the calendar day number (PoemCalendar), dailyIndex today's poem.
+  // Restores the saved view if it was saved today; otherwise (a new day, or
+  // the first boot ever) the view starts on today's poem. A saved value that
+  // is out of range for the card now inserted is clamped.
+  void begin(int day, int dailyIndex);
+
+  // True if begin() found a new day and moved the view to today's poem.
+  bool newDay() const {
+    return newDay_;
+  }
 
   int dailyIndex() const {
     return dailyIndex_;
@@ -41,4 +52,5 @@ private:
   Preferences &prefs_;
   int dailyIndex_ = 0;
   int viewIndex_ = 0;
+  bool newDay_ = false;
 };
