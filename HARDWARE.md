@@ -306,6 +306,19 @@ is powered off for a period.
 `POEM_CHANGE_HOUR` should be a `#define` (recommended: 4, i.e. 4am — nobody is
 watching, avoids changeover while reading).
 
+IMPLEMENTED and VERIFIED (by setting test times with `set_clock.py --at`):
+
+- `EPOCH_DATE` is **25 Dec 2026**, and the change hour is 4. Both are
+  `constexpr` constants in `poma/src/PoemCalendar.h` rather than `#define`s.
+- Before the start date the day number is 0, so the device shows poem 1.
+- After the last poem the index wraps to poem 1.
+- The day the view was saved on is stored in NVS with it. The first boot of a
+  new day resets the view to today's poem, which also covers a missed alarm or
+  a power cut over 4am.
+- The daily alarm (alarm 1, hours/minutes/seconds match) is re-armed at every
+  boot, which also clears an alarm that went off unseen. When it goes off, the
+  new poem is shown as soon as the cooldown allows; an alarm is never dropped.
+
 ---
 
 ## 7. Buttons, Sleep, and UI Behavior
@@ -367,6 +380,11 @@ powered (`esp_sleep_pd_config(ESP_PD_DOMAIN_RTC_PERIPH, ESP_PD_OPTION_ON)`,
 costs µA) or rely on ESP-IDF's automatic HOLD on wakeup IOs. **Verify by
 measurement over hours, not seconds** — this fails intermittently.
 Three external 10k pull-ups solve it permanently if flaky.
+
+**VERIFIED: the FeatherWing has no external pull-ups on A/B/C** (all three
+read LOW against the S3's internal pull-down). Internal pull-ups will be tried
+first; external 10k only if the soak test shows false or missed wakes. SQW
+already has its external 10k (§6).
 
 ### Refresh cooldown
 
@@ -463,6 +481,7 @@ signature.
 | SD + EPD coexisting while both in active use           | VERIFIED                              |
 | Deep-sleep wake with `EPD_RESET` tied to Feather reset | UNTESTED                              |
 | Pull-up behavior on wake pins during deep sleep        | UNTESTED — measure over hours         |
+| External pull-ups on the wing's buttons                | VERIFIED absent — internal used first |
 | `esp_timer_get_time()` persistence across deep sleep   | UNVERIFIED                            |
 | SQW pull-up present on Adafruit DS3231 breakout        | Absent; external 10k fitted, VERIFIED |
 | Actual deep-sleep current                              | UNMEASURED                            |
