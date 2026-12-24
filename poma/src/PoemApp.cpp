@@ -23,6 +23,7 @@ const char *const NVS_NAMESPACE = "poma";
 // The wiring: which pin, bus and storage each part is given.
 PoemApp::PoemApp()
   : gauge_(Wire, board::FUEL_GAUGE_ADDR),
+    clock_(Wire),
     light_(board::NEOPIXEL),
     library_(board::SD_CS, SPI),
     display_(board::EPD_DC, board::EPD_RESET, board::EPD_CS, board::EPD_SRAM_CS,
@@ -37,18 +38,29 @@ void PoemApp::begin() {
   // Written explicitly because a NeoPixel can keep its last colour across a
   // reset. update() takes it over from here.
   light_.set(false);
-  Wire.begin();  // for the fuel gauge
+  Wire.begin();  // for the fuel gauge and the clock
 
   Serial.begin(115200);
   // Development only: give the USB serial monitor up to 4 s to attach.
   for (uint32_t t0 = millis(); !Serial && millis() - t0 < 4000;) delay(10);
-  Serial.println("\n--- poma step 5: error screen ---");
+  Serial.println("\n--- poma session 2 step 1: clock ---");
 
   BatteryReading battery = gauge_.read();
   if (battery.known) {
     Serial.printf("Battery: %d mV, %d %%\n", battery.mv, battery.percent);
   } else {
     Serial.println("Battery: gauge did not answer");
+  }
+
+  // Step 1 only reports the time. Nothing uses it yet: "today" is still
+  // DAY_INDEX until step 2.
+  ClockReading clock = clock_.read();
+  if (clock.error) {
+    Serial.printf("Clock: %s\n", clock.error);
+  } else {
+    const DateTime &t = clock.time;
+    Serial.printf("Clock: %04d-%02d-%02d %02d:%02d:%02d\n", t.year(), t.month(), t.day(),
+                  t.hour(), t.minute(), t.second());
   }
 
   prefs_.begin(NVS_NAMESPACE);

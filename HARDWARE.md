@@ -66,8 +66,8 @@ blits it.
 // MAX17048 fuel gauge: I2C address 0x36 on SDA 3 / SCL 4. VERIFIED
 
 // --- DS3231 alarm wire (user-soldered or hand wired) ---
-#define RTC_SQW   18    // A0 on the Feather silkscreen. Mapping confirmed in the
-                        // core's pins_arduino.h; not yet exercised on hardware.
+#define RTC_SQW   18    // A0 on the Feather silkscreen. VERIFIED: A0 follows SQW.
+                        // Needs an external 10k pull-up (§6).
 ```
 
 ### Pin notes
@@ -83,8 +83,9 @@ blits it.
 - SPI pins (SCK 36 / MOSI 35 / MISO 37) are outside the RTC range. This is
   fine — they are not wake sources.
 - **`A0` maps to GPIO 18:** confirmed in the ESP32 core's variant file for this
-  board (`pins_arduino.h`: `A0 = 18`, core 3.3.11). Read from source, not yet
-  exercised on hardware.
+  board (`pins_arduino.h`: `A0 = 18`, core 3.3.11). VERIFIED on hardware:
+  GPIO 18 follows the DS3231's SQW when an alarm fires and is cleared
+  (`tools/set_clock/`).
 - **The NeoPixel is powered from boot.** The core's `initVariant()` drives
   `NEOPIXEL_POWER` (GPIO 21) HIGH before `setup()` runs, so the pixel draws its
   idle current even when dark. This must be switched off before deep sleep.
@@ -266,7 +267,10 @@ correctly.
   0.1" header and must be wired separately.
 - Temperature-compensated, ~±2ppm (about a minute per year).
 - **Requires a CR1220 coin cell** for backup across power loss. Not included
-  with the board.
+  with the board. VERIFIED: with USB and LiPo both unplugged for about two
+  days, the clock came back to the second.
+- The time is set with `tools/set_clock/` (sketch) and `tools/set_clock.py`
+  (laptop), never by the poem firmware. Local time; daylight saving is ignored.
 - Chosen over the ESP32's internal timer because the Feather ESP32-S3 likely
   lacks a 32.768 kHz crystal, leaving an uncompensated RC oscillator with
   drift plausibly in the 0.1–1%/day range.
@@ -277,8 +281,11 @@ correctly.
    an alarm interrupt rather than a square-wave output.
 2. **`clearAlarm(1)` must be called after every wake.** If the alarm flag is
    not cleared, INT stays LOW and the ESP32 wakes immediately in a loop.
-3. **SQW is open-drain** and needs a pull-up. **VERIFY** whether the Adafruit
-   breakout populates one; if not, add an external 10k.
+3. **SQW is open-drain** and needs a pull-up. **VERIFIED: the Adafruit DS3231
+   STEMMA QT breakout has no pull-up on SQW** (the pin reads LOW against the
+   S3's internal pull-down). The wire to A0 is verified with an alarm. A 10k
+   pull-up to 3.3V is required. VERIFIED: the 10k is fitted and holds SQW
+   HIGH; A0 still follows an alarm low and back.
 4. Setting the time from `__DATE__`/`__TIME__` uses _compile_ time, not upload
    time — expect a 10–30 second offset. Acceptable for a daily device.
 5. **Check for an always-on power LED** on the breakout. A continuous few mA
@@ -449,23 +456,23 @@ signature.
 
 ## 10. Open Items / To Verify
 
-| Item                                                   | Status                             |
-| ------------------------------------------------------ | ---------------------------------- |
-| `A0` → GPIO 18 mapping on ESP32-S3 Feather             | CONFIRMED in source, not exercised |
-| `SD_CS` = 5 correct on this board                      | VERIFIED                           |
-| SD + EPD coexisting while both in active use           | VERIFIED                           |
-| Deep-sleep wake with `EPD_RESET` tied to Feather reset | UNTESTED                           |
-| Pull-up behavior on wake pins during deep sleep        | UNTESTED — measure over hours      |
-| `esp_timer_get_time()` persistence across deep sleep   | UNVERIFIED                         |
-| SQW pull-up present on Adafruit DS3231 breakout        | UNVERIFIED                         |
-| Actual deep-sleep current                              | UNMEASURED                         |
-| `drawBitmap` RAM vs PROGMEM overload                   | VERIFIED                           |
-| Wiring the BUSY pad to reduce awake time               | NOT DONE — optimization            |
-| Panel controller not powered down after `display()`    | UNMEASURED — see §9, Session 2     |
-| SD card idle current (no power switch on the wing)     | UNMEASURED — Session 2             |
-| NeoPixel power (GPIO 21) off during deep sleep         | NOT DONE — Session 2               |
-| Busy light switched off 180s after a refresh           | NOT DESIGNED — see §7, Session 2   |
-| MAX17048 percent reported at the 3.4V cutoff           | UNMEASURED                         |
+| Item                                                   | Status                                |
+| ------------------------------------------------------ | ------------------------------------- |
+| `A0` → GPIO 18 mapping on ESP32-S3 Feather             | VERIFIED                              |
+| `SD_CS` = 5 correct on this board                      | VERIFIED                              |
+| SD + EPD coexisting while both in active use           | VERIFIED                              |
+| Deep-sleep wake with `EPD_RESET` tied to Feather reset | UNTESTED                              |
+| Pull-up behavior on wake pins during deep sleep        | UNTESTED — measure over hours         |
+| `esp_timer_get_time()` persistence across deep sleep   | UNVERIFIED                            |
+| SQW pull-up present on Adafruit DS3231 breakout        | Absent; external 10k fitted, VERIFIED |
+| Actual deep-sleep current                              | UNMEASURED                            |
+| `drawBitmap` RAM vs PROGMEM overload                   | VERIFIED                              |
+| Wiring the BUSY pad to reduce awake time               | NOT DONE — optimization               |
+| Panel controller not powered down after `display()`    | UNMEASURED — see §9, Session 2        |
+| SD card idle current (no power switch on the wing)     | UNMEASURED — Session 2                |
+| NeoPixel power (GPIO 21) off during deep sleep         | NOT DONE — Session 2                  |
+| Busy light switched off 180s after a refresh           | NOT DESIGNED — see §7, Session 2      |
+| MAX17048 percent reported at the 3.4V cutoff           | UNMEASURED                            |
 
 ---
 

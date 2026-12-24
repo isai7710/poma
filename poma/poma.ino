@@ -31,6 +31,7 @@
 //   ErrorRecord      which error message is on the panel, persisted in NVS
 //   Buttons          the three buttons, polled and debounced
 //   FuelGauge        the MAX17048 battery monitor
+//   Clock            the DS3231 real-time clock (read only; see tools/set_clock/)
 //   BusyLight        the NeoPixel
 //   Board            pin numbers (HARDWARE.md §3)
 

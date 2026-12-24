@@ -15,6 +15,7 @@
 
 #include "BusyLight.h"
 #include "Buttons.h"
+#include "Clock.h"
 #include "ErrorRecord.h"
 #include "FuelGauge.h"
 #include "PoemBitmap.h"
@@ -43,6 +44,7 @@ private:
   Preferences prefs_;  // NVS: the only mutable storage. The card is read-only.
 
   FuelGauge gauge_;
+  Clock clock_;
   BusyLight light_;
   PoemLibrary library_;
   PoemDisplay display_;
