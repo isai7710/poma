@@ -386,25 +386,96 @@ read LOW against the S3's internal pull-down). Internal pull-ups will be tried
 first; external 10k only if the soak test shows false or missed wakes. SQW
 already has its external 10k (§6).
 
+**VERIFIED (`tools/sleep_test/`, step 4a): all four pins wake the board** from
+deep sleep, and `esp_sleep_get_ext1_wakeup_status()` names the right one. A/B/C
+use the internal pull-ups (`rtc_gpio_pullup_en`) with the RTC peripheral
+domain kept on; SQW uses only its external 10k. No unexplained wakes in about
+7 minutes. That is seconds-scale evidence; the hours-long check is still owed.
+Before sleeping, wait until no button is held: ext1 wakes on any LOW pin, so a
+held button wakes the board straight away.
+
+**VERIFIED: what survives deep sleep.** A wake is effectively a reboot:
+`setup()` runs again and RAM is lost. `esp_timer_get_time()` and `millis()`
+**restart from zero** at every wake. `gettimeofday()` **keeps counting** (it
+runs on the RTC timer). `RTC_DATA_ATTR` variables, NVS and the DS3231 survive.
+
+**VERIFIED: the NeoPixel can stay lit through deep sleep.** Hold its power
+pin (GPIO 21, RTC-capable) and its data pin (GPIO 33, digital) with
+`gpio_hold_en()`, plus `gpio_deep_sleep_hold_en()` for the digital pad.
+Release the holds after waking, once the pins are back in a known state.
+
 ### Refresh cooldown
 
-Store the last refresh timestamp in RTC slow memory, which survives deep sleep:
+**IMPLEMENTED and VERIFIED (step 4b): the board stays awake for the cooldown.** After a refresh
+the board stays awake for the full 180s with the busy light on, handling
+presses and the 4am alarm exactly as the always-awake firmware does. Then it
+turns the light off and sleeps. Because sleep only ever starts after the
+cooldown is over:
 
-```cpp
-RTC_DATA_ATTR uint64_t last_refresh_us = 0;
-```
+- **nothing about the cooldown has to survive sleep**, and a wake from deep
+  sleep may refresh at once;
+- a **cold start** (power-on or reset) still counts as a refresh, because the
+  board cannot know when the panel last changed, so it waits 180s first;
+- a too-soon press is dropped while awake, as before. Feedback on the panel
+  would itself cost a refresh, so the busy light is the feedback: lit means a
+  press will be dropped.
 
-On wake, if under 180s since the last refresh, sleep again without refreshing.
-A too-soon press changes nothing on the panel, since feedback there would
-itself require a refresh. The busy light is the feedback instead: lit means a
-press will be dropped.
+The cost is about 3 minutes awake per refresh. That is unmeasured, estimated
+at ~1.5 mAh per refresh, roughly halving battery life compared with the
+alternative below. Accepted for now: the device will be charged regularly.
 
-**Session 2:** the flow above sleeps straight away, but something has to switch
-the busy light off 180s after a refresh. That needs a timer wake, or staying
-awake for the cooldown. Not yet designed.
+What woke the board decides what happens (`esp_sleep_get_wakeup_cause()`):
 
-**VERIFY:** that `esp_timer_get_time()` keeps counting across deep sleep on the
-ESP32-S3. Cheap test: sleep 10s, wake, print it.
+| Wake                         | Effect                                                          |
+| ---------------------------- | --------------------------------------------------------------- |
+| Cold start (power-on, reset) | wait 180s, refresh, stay awake 180s, sleep                      |
+| 4am alarm (SQW)              | new day's poem at once, stay awake 180s, sleep                  |
+| Button A / B / C             | that button's action at once: the waking press **is** the press |
+| Button with nothing to do    | no refresh, straight back to sleep                              |
+| Error already on the panel   | no refresh, straight back to sleep; each wake retries the card  |
+
+VERIFIED with test times: a cold start, then the alarm waking the board at
+04:00:01, then C, C, A, B and A from sleep. Each press moved the view as
+expected, and a press during the cooldown was dropped. The panel refreshes
+normally after a deep-sleep wake. Two details: a button is usually still held
+when `setup()` runs, so `Buttons` takes its starting state from the pins
+rather than counting that press twice; and the board does not sleep while a
+button is held, because ext1 would wake it again at once.
+
+**Uploading to a sleeping board.** A sleeping board has no USB port, so an
+upload fails with "port busy or doesn't exist". Wake it first: press
+**RESET** (a cold start stays awake for about 6 minutes), or hold **BOOT**,
+press RESET and release BOOT to wait in the bootloader indefinitely (press
+RESET again after the upload).
+
+**Development only:** each boot waits up to 4s (`SERIAL_WAIT_MS` in
+`PoemApp.cpp`) for a serial monitor. With no computer attached that is pure
+delay on every wake. **Set it to 0 for the finished device.**
+
+#### Power optimization for later: sleep through the cooldown ("Option 2")
+
+Not implemented. If battery life needs to improve, sleep straight after each
+refresh instead:
+
+1. After the refresh, store its time in RTC slow memory as **DS3231 seconds**
+   (`RTC_DATA_ATTR uint32_t last_refresh_unix`). Use the DS3231, not
+   `esp_timer` (it restarts at wake). `gettimeofday()` would also survive, but
+   it runs on the internal RC oscillator, whose accuracy over 180s is
+   unmeasured, and this timestamp protects the panel.
+2. Leave the busy light lit through the sleep, holding the NeoPixel's pins
+   (verified above), and arm a **timer wake** for the end of the cooldown plus
+   a second or two, as well as ext1.
+3. On every wake, read the DS3231 and compare it with `last_refresh_unix`:
+   - **timer wake, cooldown over:** turn the light off, release the holds,
+     power the NeoPixel down, sleep;
+   - **button wake, cooldown running:** drop the press, sleep again with the
+     timer re-armed for the time left;
+   - **alarm wake, cooldown running:** must not be dropped. Remember it in RTC
+     memory and refresh at the timer wake;
+   - **cold start:** `RTC_DATA_ATTR` is zero, which means unknown, so wait 180s
+     as now.
+4. Expected saving: the board is awake for a few seconds per refresh instead
+   of ~3 minutes.
 
 ---
 
@@ -479,18 +550,20 @@ signature.
 | `A0` → GPIO 18 mapping on ESP32-S3 Feather             | VERIFIED                              |
 | `SD_CS` = 5 correct on this board                      | VERIFIED                              |
 | SD + EPD coexisting while both in active use           | VERIFIED                              |
-| Deep-sleep wake with `EPD_RESET` tied to Feather reset | UNTESTED                              |
+| Deep-sleep wake with `EPD_RESET` tied to Feather reset | VERIFIED: panel refreshes after wake  |
 | Pull-up behavior on wake pins during deep sleep        | UNTESTED — measure over hours         |
 | External pull-ups on the wing's buttons                | VERIFIED absent — internal used first |
-| `esp_timer_get_time()` persistence across deep sleep   | UNVERIFIED                            |
+| `esp_timer_get_time()` persistence across deep sleep   | VERIFIED: restarts at wake            |
 | SQW pull-up present on Adafruit DS3231 breakout        | Absent; external 10k fitted, VERIFIED |
 | Actual deep-sleep current                              | UNMEASURED                            |
 | `drawBitmap` RAM vs PROGMEM overload                   | VERIFIED                              |
 | Wiring the BUSY pad to reduce awake time               | NOT DONE — optimization               |
 | Panel controller not powered down after `display()`    | UNMEASURED — see §9, Session 2        |
 | SD card idle current (no power switch on the wing)     | UNMEASURED — Session 2                |
-| NeoPixel power (GPIO 21) off during deep sleep         | NOT DONE — Session 2                  |
-| Busy light switched off 180s after a refresh           | NOT DESIGNED — see §7, Session 2      |
+| NeoPixel power (GPIO 21) off during deep sleep         | DONE (held LOW); current unmeasured   |
+| Busy light switched off 180s after a refresh           | VERIFIED: stay awake for it (§7)      |
+| NeoPixel held lit through deep sleep                   | VERIFIED                              |
+| Sleep through the cooldown ("Option 2", §7)            | NOT DONE — power optimization         |
 | MAX17048 percent reported at the 3.4V cutoff           | UNMEASURED                            |
 
 ---

@@ -1,25 +1,30 @@
 // poma — Daily Poem E-Paper Device
 //
 // Show one pre-rendered poem a day from the SD card and browse earlier ones
-// with three buttons. Still always awake: deep sleep comes later in Session 2,
-// so the alarm and the buttons are polled.
+// with three buttons. The board spends nearly all its time in deep sleep.
 //
-// On boot: read the date from the RTC and work out today's poem (poem 1 on
-// 25 Dec 2026, the next one each day at 4 am). On the first boot of a new day
-// the view goes to today's poem; otherwise view_index is restored from NVS.
-// That poem is shown once the refresh cooldown allows.
+// It wakes on a button press or on the RTC's 4 am alarm (SQW), and each wake
+// starts again at setup(). Today's poem comes from the date: poem 1 on
+// 25 Dec 2026, the next one each day at 4 am. The first boot of a new day puts
+// the view back on today's poem; otherwise view_index is restored from NVS.
 //
-// At 4 am the RTC's alarm pulls SQW low; the firmware clears it and moves to
-// the new day's poem, as soon as the cooldown allows (the alarm is never
-// dropped). Then poll three buttons:
-//   A  next poem       (ceiling: today's poem, so no peeking ahead)
-//   B  back to today
-//   C  previous poem   (floor: the first poem)
-// A press changes the panel at most once, and never sooner than 180 s after
-// the previous refresh. Presses during the cooldown are dropped, not queued.
+// What woke the board decides what happens:
+//   4 am alarm   show the new day's poem
+//   a button     that button's action; the press that wakes the board counts:
+//                  A  next poem       (ceiling: today's poem, no peeking ahead)
+//                  B  back to today
+//                  C  previous poem   (floor: the first poem)
+//   cold start   (power-on, reset, upload) wait 180 s, then show the poem,
+//                because the panel may have just been refreshed
+//
+// After a refresh the board stays awake for the 180 s cooldown, so presses
+// during it are dropped, not queued, and an alarm during it waits for it to
+// end. Then it sleeps. Sleeping only after the cooldown means the cooldown
+// never has to survive sleep (HARDWARE.md §7).
 //
 // The NeoPixel is the busy light: dim red while the cooldown is running (a
-// press would be dropped), dark when a press will be accepted.
+// press would be dropped). It is switched off, and its power with it, when
+// the board goes to sleep.
 //
 // Before every refresh the battery is read. Below 3.4 V the refresh is
 // skipped; otherwise a small battery glyph is drawn top right over the poem.
@@ -42,6 +47,7 @@
 //   Clock            the DS3231: the time (read only; see tools/set_clock/) and the 4 am alarm
 //   PoemCalendar     which calendar day a moment falls on
 //   BusyLight        the NeoPixel
+//   DeepSleep        what woke the board, and putting it to sleep
 //   Board            pin numbers (HARDWARE.md §3)
 
 #include "src/PoemApp.h"

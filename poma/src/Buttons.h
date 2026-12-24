@@ -18,8 +18,14 @@ class Buttons {
 public:
   Buttons(uint8_t pinA, uint8_t pinB, uint8_t pinC);
 
-  // Active LOW, switch to GND, internal pull-ups.
+  // Active LOW, switch to GND, internal pull-ups. A button already held at
+  // begin() is not reported as a press: after a wake from deep sleep the
+  // press that woke the board is usually still held, and has been handled.
   void begin();
+
+  // True while any button is down. The board must not sleep then: the wake
+  // pins fire on LOW, so it would wake again at once.
+  bool anyHeld() const;
 
   // Returns a button that went down since the last call, or Button::None.
   // Call it every ~20 ms. Sampling that slowly is the debounce: contact

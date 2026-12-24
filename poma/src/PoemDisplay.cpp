@@ -14,7 +14,8 @@ PoemDisplay::PoemDisplay(int8_t dcPin, int8_t resetPin, int8_t csPin,
                          int8_t sramCsPin, int8_t busyPin, SPIClass &spi)
   : panel_(dcPin, resetPin, csPin, sramCsPin, busyPin, &spi) {}
 
-void PoemDisplay::begin() {
+void PoemDisplay::begin(bool coldStart) {
+  if (!coldStart) cooldown_.markElapsed();
   panel_.begin(THINKINK_MONO);
   panel_.setRotation(PANEL_ROTATION);
 }

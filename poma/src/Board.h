@@ -30,6 +30,7 @@ constexpr uint8_t BTN_C = 13;
 // PIN_NEOPIXEL comes with the ESP32 core. The core also switches the
 // NeoPixel's power pin (GPIO 21) on before setup() runs.
 constexpr uint8_t NEOPIXEL = PIN_NEOPIXEL;
+constexpr uint8_t NEOPIXEL_POWER_PIN = NEOPIXEL_POWER;  // 21; the macro comes with the core
 constexpr uint8_t FUEL_GAUGE_ADDR = 0x36;  // MAX17048, found by a bus scan
 // The DS3231 RTC sits on the same I2C bus at 0x68, fixed inside RTClib.
 constexpr uint8_t RTC_SQW = 18;  // A0: the DS3231's alarm output, 10k pull-up to 3.3V

@@ -6,7 +6,8 @@
 // when the card or the clock fails. The parts do not know about each other.
 // It is also the only class that prints to Serial.
 //
-// The sketch calls begin() once from setup() and update() from loop().
+// The sketch calls begin() once from setup() and update() from loop(). Every
+// wake from deep sleep starts at setup() again, so begin() runs on each one.
 
 #pragma once
 
@@ -16,6 +17,7 @@
 #include "BusyLight.h"
 #include "Buttons.h"
 #include "Clock.h"
+#include "DeepSleep.h"
 #include "ErrorRecord.h"
 #include "FuelGauge.h"
 #include "PoemBitmap.h"
@@ -46,6 +48,9 @@ private:
   // Lights the busy light and pushes the framebuffer to the panel.
   bool pushToPanel();
 
+  // Busy light and its power off, then deep sleep. Never returns.
+  [[noreturn]] void goToSleep();
+
   Preferences prefs_;  // NVS: the only mutable storage. The card is read-only.
 
   FuelGauge gauge_;
@@ -54,6 +59,7 @@ private:
   PoemLibrary library_;
   PoemDisplay display_;
   Buttons buttons_;
+  DeepSleep sleep_;
   ViewState state_;
   ErrorRecord errors_;
 
@@ -63,8 +69,8 @@ private:
 
   // Set if today's poem cannot be worked out (no card, no poems, no clock).
   // There is then nothing to browse: the buttons and the alarm are ignored
-  // and only the error can be shown, until the next reset.
+  // and only the error can be shown. The next wake tries again.
   const char *todayError_ = nullptr;
 
-  bool needsRefresh_ = true;  // true at boot: we cannot know what the panel shows
+  bool needsRefresh_ = true;  // begin() decides, from what woke the board
 };

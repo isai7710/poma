@@ -14,34 +14,55 @@ const int BATTERY_MIN_MV = 3400;
 // How often the buttons are sampled. This period is the debounce: see Buttons.
 const uint32_t BUTTON_SAMPLE_MS = 20;
 
+// Development only: how long each boot waits for a USB serial monitor to
+// attach, so the log is not lost. With no computer attached it is pure delay,
+// on every wake: set it to 0 for the finished device.
+const uint32_t SERIAL_WAIT_MS = 4000;
+
 const char *const NVS_NAMESPACE = "poma";
+
+const char *wakeName(WakeCause cause) {
+  switch (cause) {
+    case WakeCause::ColdStart: return "cold start (power-on or reset)";
+    case WakeCause::Alarm: return "woken by the 4 am alarm";
+    case WakeCause::ButtonA: return "woken by button A";
+    case WakeCause::ButtonB: return "woken by button B";
+    case WakeCause::ButtonC: return "woken by button C";
+  }
+  return "?";
+}
 }  // namespace
 
 // The wiring: which pin, bus and storage each part is given.
 PoemApp::PoemApp()
   : gauge_(Wire, board::FUEL_GAUGE_ADDR),
     clock_(Wire, board::RTC_SQW),
-    light_(board::NEOPIXEL),
+    light_(board::NEOPIXEL, board::NEOPIXEL_POWER_PIN),
     library_(board::SD_CS, SPI),
     display_(board::EPD_DC, board::EPD_RESET, board::EPD_CS, board::EPD_SRAM_CS,
              board::EPD_BUSY, SPI),
     buttons_(board::BTN_A, board::BTN_B, board::BTN_C),
+    sleep_(board::BTN_A, board::BTN_B, board::BTN_C, board::RTC_SQW),
     state_(prefs_),
     errors_(prefs_) {}
 
 void PoemApp::begin() {
+  WakeCause wake = sleep_.wakeCause();
+  bool coldStart = wake == WakeCause::ColdStart;
+
   board::deselectSpiDevices();
   buttons_.begin();
   clock_.begin();
+  light_.begin();
   // Written explicitly because a NeoPixel can keep its last colour across a
   // reset. update() takes it over from here.
   light_.set(false);
   Wire.begin();  // for the fuel gauge and the clock
 
   Serial.begin(115200);
-  // Development only: give the USB serial monitor up to 4 s to attach.
-  for (uint32_t t0 = millis(); !Serial && millis() - t0 < 4000;) delay(10);
-  Serial.println("\n--- poma session 2 step 3: daily alarm ---");
+  for (uint32_t t0 = millis(); !Serial && millis() - t0 < SERIAL_WAIT_MS;) delay(10);
+  Serial.println("\n--- poma session 2 step 4b: deep sleep ---");
+  Serial.printf("Boot: %s.\n", wakeName(wake));
 
   BatteryReading battery = gauge_.read();
   if (battery.known) {
@@ -56,25 +77,42 @@ void PoemApp::begin() {
 
   // begin() talks to the controller but does not refresh. It runs even if
   // the card turns out to be bad, because the error screen needs the panel.
-  display_.begin();
+  display_.begin(coldStart);
 
   // Today's poem needs both the number of poems and the date. Without either
   // there is no "today", so only the error can be shown.
   todayError_ = library_.count(poemCount_);
   if (!todayError_) todayError_ = updateToday();
-
   if (todayError_) {
-    Serial.printf("ERROR: %s. Buttons are off until the next reset.\n", todayError_);
-  } else if (clock_.armDailyAlarm(calendar::CHANGE_HOUR)) {
-    // Re-armed on every boot, which also clears an alarm that went off while
-    // the board was not looking (HARDWARE.md §6.2).
+    Serial.printf("ERROR: %s. Buttons are off until the next wake.\n", todayError_);
+  }
+
+  // Re-armed on every boot, even after an error, because arming also clears
+  // the alarm that may have woken us (HARDWARE.md §6.2). Left set, SQW would
+  // stay LOW and wake the board again the moment it slept.
+  if (clock_.armDailyAlarm(calendar::CHANGE_HOUR)) {
     Serial.printf("Daily alarm set for %02d:00.\n", calendar::CHANGE_HOUR);
   } else {
     Serial.println("WARNING: could not set the daily alarm.");
   }
 
-  Serial.printf("First refresh in %lu s (boot counts as a refresh).\n",
-                (unsigned long)(display_.cooldownRemainingMs() + 999) / 1000);
+  if (coldStart) {
+    // We cannot know what the panel shows, or when it last changed.
+    needsRefresh_ = true;
+    Serial.printf("First refresh in %lu s (a cold start counts as a refresh).\n",
+                  (unsigned long)(display_.cooldownRemainingMs() + 999) / 1000);
+  } else if (todayError_ || wake == WakeCause::Alarm || state_.newDay()) {
+    // An error to show (or retry), the new day's poem, or a new day noticed
+    // late (a missed alarm): all need the panel brought up to date.
+    needsRefresh_ = true;
+  } else {
+    // The press that woke the board is that press, so one press of C wakes
+    // the board and goes back one poem.
+    needsRefresh_ = false;
+    if (wake == WakeCause::ButtonA) onButton(Button::A);
+    if (wake == WakeCause::ButtonB) onButton(Button::B);
+    if (wake == WakeCause::ButtonC) onButton(Button::C);
+  }
 }
 
 void PoemApp::update() {
@@ -97,6 +135,24 @@ void PoemApp::update() {
     needsRefresh_ = false;  // one attempt per request, even if it fails
     refreshPanel();
   }
+
+  // HARDWARE.md §7: the board stays awake for the whole cooldown and only
+  // sleeps once it is over, so nothing about the cooldown has to survive
+  // sleep. Not while a button is held: the wake pins fire on LOW, so the
+  // board would wake again at once.
+  if (!needsRefresh_ && display_.canRefresh() && !buttons_.anyHeld()) goToSleep();
+}
+
+void PoemApp::goToSleep() {
+  // If SQW is somehow still LOW (the alarm could not be cleared), leaving it
+  // in the wake pins would wake the board again at once, over and over.
+  bool withAlarm = !clock_.alarmFired();
+  if (!withAlarm) Serial.println("WARNING: SQW is LOW; sleeping without the alarm as a wake source.");
+
+  light_.powerDown();
+  Serial.printf("Sleeping until a button%s.\n", withAlarm ? " or the 4 am alarm" : "");
+  Serial.flush();
+  sleep_.sleep(withAlarm);
 }
 
 const char *PoemApp::updateToday() {

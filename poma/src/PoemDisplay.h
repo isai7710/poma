@@ -23,8 +23,10 @@ public:
   PoemDisplay(int8_t dcPin, int8_t resetPin, int8_t csPin, int8_t sramCsPin,
               int8_t busyPin, SPIClass &spi);
 
-  // Talks to the controller but does not refresh.
-  void begin();
+  // Talks to the controller but does not refresh. coldStart is false after a
+  // wake from deep sleep, which means the cooldown is already over (see
+  // RefreshCooldown).
+  void begin(bool coldStart);
 
   // Clears the framebuffer and draws the poem. Call this first.
   void drawPoem(PoemBitmap &bitmap);
