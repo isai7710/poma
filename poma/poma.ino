@@ -27,7 +27,8 @@
 // the board goes to sleep.
 //
 // Before every refresh the battery is read. Below 3.4 V the refresh is
-// skipped; otherwise a small battery glyph is drawn top right over the poem.
+// skipped; otherwise a small battery glyph is drawn top right over the poem,
+// with the date of the poem being viewed beside it (from /dates.bin).
 //
 // If the card fails (missing, no /poems folder, bad file) or the clock is
 // missing or has lost its time, a one-line error screen replaces the poem.

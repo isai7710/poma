@@ -27,6 +27,13 @@ const char *PoemLibrary::load(int index, PoemBitmap &bitmap) {
   return err;
 }
 
+const char *PoemLibrary::loadDate(uint8_t month, uint8_t day, DateBitmap &date) {
+  const char *err = mount();
+  if (!err) err = loadDateMounted(month, day, date);
+  SD.end();
+  return err;
+}
+
 const char *PoemLibrary::mount() {
   // format_if_empty defaults to false: a card that fails to mount is left
   // exactly as it was. We only ever open files for reading.
@@ -58,6 +65,21 @@ const char *PoemLibrary::loadMounted(int index, PoemBitmap &bitmap) {
   if (!f) return "Poem file missing";
   if (f.size() != PoemBitmap::BYTES) return "Poem file wrong size";
   if (f.read(bitmap.data, PoemBitmap::BYTES) != PoemBitmap::BYTES) return "Poem read failed";
+  return nullptr;
+}
+
+const char *PoemLibrary::loadDateMounted(uint8_t month, uint8_t day, DateBitmap &date) {
+  // Days before each month in a leap year: dates.bin always has a 29 Feb
+  // slot, so the slot of a date is the same every year.
+  static const uint16_t BEFORE[12] = {0, 31, 60, 91, 121, 152, 182, 213, 244, 274, 305, 335};
+  if (month < 1 || month > 12 || day < 1 || day > 31) return "Bad date";
+  int slot = BEFORE[month - 1] + day - 1;
+
+  File f = SD.open("/dates.bin", FILE_READ);
+  if (!f) return "No dates file";
+  if (f.size() != DateBitmap::SLOTS * DateBitmap::BYTES) return "Dates file wrong size";
+  if (!f.seek(slot * DateBitmap::BYTES)) return "Date read failed";
+  if (f.read(date.data, DateBitmap::BYTES) != DateBitmap::BYTES) return "Date read failed";
   return nullptr;
 }
 

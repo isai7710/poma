@@ -16,3 +16,17 @@ struct PoemBitmap {
 
   uint8_t data[BYTES];
 };
+
+// DateBitmap — one pre-rendered date ("25 Dec"), as it sits in /dates.bin.
+//
+// Same bit format as a poem, 40 x 11 px: 5 bytes per row, 55 bytes in all.
+// The text is right-aligned in the box. tools/render_poems.py writes 366 of
+// them back to back, one per day of a leap year (1 Jan = slot 0).
+struct DateBitmap {
+  static constexpr int16_t WIDTH = 40;
+  static constexpr int16_t HEIGHT = 11;
+  static constexpr size_t BYTES = (WIDTH / 8) * HEIGHT;  // 55
+  static constexpr int SLOTS = 366;
+
+  uint8_t data[BYTES];
+};

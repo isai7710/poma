@@ -17,7 +17,7 @@ const uint32_t BUTTON_SAMPLE_MS = 20;
 // Development only: how long each boot waits for a USB serial monitor to
 // attach, so the log is not lost. With no computer attached it is pure delay,
 // on every wake: set it to 0 for the finished device.
-const uint32_t SERIAL_WAIT_MS = 4000;
+const uint32_t SERIAL_WAIT_MS = 0;
 
 const char *const NVS_NAMESPACE = "poma";
 
@@ -61,7 +61,7 @@ void PoemApp::begin() {
 
   Serial.begin(115200);
   for (uint32_t t0 = millis(); !Serial && millis() - t0 < SERIAL_WAIT_MS;) delay(10);
-  Serial.println("\n--- poma session 2 step 4b: deep sleep ---");
+  Serial.println("\n--- poma ---");
   Serial.printf("Boot: %s.\n", wakeName(wake));
 
   BatteryReading battery = gauge_.read();
@@ -161,6 +161,7 @@ const char *PoemApp::updateToday() {
 
   const DateTime &t = clock.time;
   int day = calendar::dayNumber(t);
+  dayNumber_ = day;
   state_.setToday(day, day % poemCount_);
 
   Serial.printf("Clock: %04d-%02d-%02d %02d:%02d:%02d, calendar day %d.\n", t.year(), t.month(),
@@ -251,6 +252,7 @@ void PoemApp::refreshPanel() {
   if (!err) {
     display_.drawPoem(bitmap_);
     display_.drawBatteryGlyph(battery);
+    drawViewedDate();
     if (!pushToPanel()) return;
     errors_.clear();
     Serial.printf("Showing poem %d (%lu ms). Next refresh allowed in 180 s.\n",
@@ -270,6 +272,21 @@ void PoemApp::refreshPanel() {
   // cost is one repeated error refresh rather than an error never shown.
   errors_.set(err);
   Serial.printf("ERROR: %s. Error screen shown (%lu ms).\n", err, millis() - t0);
+}
+
+// The date of the poem being viewed, not today's: browsing back three poems
+// shows the date three days ago. Before the start date this is the start
+// date, because the day number stays 0 until then.
+void PoemApp::drawViewedDate() {
+  int viewedDay = dayNumber_ - (state_.dailyIndex() - state_.viewIndex());
+  DateTime d = calendar::dateOfDay(viewedDay);
+  if (const char *err = library_.loadDate(d.month(), d.day(), date_)) {
+    // Not worth an error screen: the poem is what matters.
+    Serial.printf("Date not shown: %s.\n", err);
+    return;
+  }
+  display_.drawDate(date_);
+  Serial.printf("Date shown: %d/%d.\n", d.day(), d.month());
 }
 
 bool PoemApp::pushToPanel() {

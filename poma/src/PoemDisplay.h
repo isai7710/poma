@@ -37,6 +37,10 @@ public:
   // Draws nothing if the reading is unknown, rather than a guess.
   void drawBatteryGlyph(const BatteryReading &battery);
 
+  // Draws over the poem, just left of the battery glyph, in the area the
+  // converter keeps clear.
+  void drawDate(DateBitmap &date);
+
   // Clears the framebuffer and draws one centred line of text, in place of a
   // poem (HARDWARE.md §8). At 12 px per character the panel holds 24
   // characters; anything longer runs off the edge.

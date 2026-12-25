@@ -45,6 +45,9 @@ private:
   // the panel left untouched, and prints which.
   void refreshPanel();
 
+  // Reads the viewed poem's date from the card and draws it top right.
+  void drawViewedDate();
+
   // Lights the busy light and pushes the framebuffer to the panel.
   bool pushToPanel();
 
@@ -64,6 +67,9 @@ private:
   ErrorRecord errors_;
 
   PoemBitmap bitmap_;  // the poem most recently read from the card
+  DateBitmap date_;    // and the date drawn with it
+
+  int dayNumber_ = 0;  // today's calendar day (PoemCalendar), set by updateToday()
 
   int poemCount_ = 0;  // counted once at boot
 

@@ -14,4 +14,8 @@ int dayNumber(const DateTime &now) {
   return (day.unixtime() - start.unixtime()) / 86400UL;
 }
 
+DateTime dateOfDay(int dayNumber) {
+  return DateTime(START_YEAR, START_MONTH, START_DAY) + TimeSpan(dayNumber, 0, 0, 0);
+}
+
 }  // namespace calendar

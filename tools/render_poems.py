@@ -14,6 +14,7 @@ Input:  SRC/*.txt, processed in filename order. Each file is
             poem body           blank lines separate stanzas; leading spaces
                                 are kept as indentation
 Output: OUT/poems/NNN.bin       copy this folder to the SD card root
+        OUT/dates.bin           and this file: the date images (see below)
         OUT/previews/NNN.png    decoded back from the .bin, scaled 3x
         OUT/previews/contact.png
 
@@ -58,6 +59,20 @@ GUTTER = 14     # px between columns in two-column layouts
 # It sits here rather than beside the attribution because the bottom row is
 # where the space is tight; a first line rarely reaches this far right.
 BATTERY_GLYPH = (W - MARGIN - 16, MARGIN, W - MARGIN, MARGIN + 8)
+
+# Just left of the glyph, the firmware draws the date of the poem being shown,
+# copied from dates.bin (below). The box is 40x11 px: 40 is a whole number of
+# bytes per row and fits the widest date ("20 May", 34 px at 10 px Georgia).
+# The text is right-aligned in it, on the same baseline as the glyph's bottom.
+# Both numbers must match DATE_X / DATE_Y in poma/src/PoemDisplay.cpp.
+DATE_W, DATE_H = 40, 11
+DATE_GAP = 4                                   # px between date and glyph
+DATE_BOX = (BATTERY_GLYPH[0] - DATE_GAP - DATE_W, MARGIN - 1,
+            BATTERY_GLYPH[0] - DATE_GAP, MARGIN - 1 + DATE_H)
+DATE_BASELINE = BATTERY_GLYPH[3] - DATE_BOX[1]  # row within the box
+DATE_FONT = BODY_FONT
+DATE_SIZE = 10
+PREVIEW_DATE = "25 Dec"                         # what the previews show
 
 # Preview colours: e-paper is dark grey on light grey, not black on white.
 PAPER, INK = (228, 228, 222), (38, 38, 38)
@@ -203,8 +218,9 @@ def try_layout(poem, face, cols, wrap, attr_box):
     """Place the poem body at one size/column-count. Returns [(x, baseline_y,
     text)] or None if it does not fit, or would touch the attribution or the
     battery glyph."""
-    gx0, _, _, gy1 = BATTERY_GLYPH
-    keepouts = [attr_box, (gx0 - 5, 0, W, gy1 + 3)]
+    # The date and the battery glyph, plus a little air around them.
+    status = (DATE_BOX[0] - 5, 0, W, max(BATTERY_GLYPH[3], DATE_BOX[3]) + 3)
+    keepouts = [attr_box, status]
     avail_w = W - 2 * MARGIN
     col_max = avail_w if cols == 1 else (avail_w - GUTTER) // 2
     wrap_w = col_max if wrap else None
@@ -280,19 +296,58 @@ def render(poem):
     return data, desc
 
 
+# --- Dates -------------------------------------------------------------------
+#
+# dates.bin: one DATE_W x DATE_H image per day of a leap year, 366 in all, in
+# calendar order (1 Jan = 0, 29 Feb = 59, 31 Dec = 365). Same bit format as a
+# poem (MSB = leftmost pixel, 1 = black, rows unpadded), 5 bytes x 11 rows = 55
+# bytes each, 20,130 bytes in all. The firmware seeks to slot * 55.
+
+DATE_BYTES = (DATE_W // 8) * DATE_H
+DATE_SLOTS = 366
+
+
+def render_date(text):
+    face = load_face(DATE_FONT, DATE_SIZE)
+    img = Image.new("1", (DATE_W, DATE_H), 0)
+    draw = ImageDraw.Draw(img)
+    x = DATE_W - face.width(text)
+    assert x >= 0, f"date {text!r} wider than the box"
+    draw.text((x, DATE_BASELINE), text, font=face.font, fill=1, anchor="ls")
+    data = img.tobytes()
+    assert len(data) == DATE_BYTES
+    return data
+
+
+def dates_bin():
+    import calendar
+    out = bytearray()
+    for month in range(1, 13):
+        for day in range(1, calendar.monthrange(2024, month)[1] + 1):  # 2024: a leap year
+            out += render_date(f"{day} {calendar.month_abbr[month]}")
+    assert len(out) == DATE_SLOTS * DATE_BYTES
+    return bytes(out)
+
+
 # --- Preview ----------------------------------------------------------------
 
 def decode_bin(data, scale=3):
     """Unpack a .bin exactly as HARDWARE.md describes the format, without
     going through Pillow's own bit-packing, so the preview is an independent
-    check of the bytes the firmware will read. The grey battery outline is
-    drawn on the preview only, to show where the firmware's glyph will go."""
+    check of the bytes the firmware will read. The grey battery outline and
+    date are drawn on the preview only, to show where the firmware's will go."""
     assert len(data) == BIN_SIZE
     img = Image.new("RGB", (W, H), PAPER)
     x0, y0, x1, y1 = BATTERY_GLYPH
     draw = ImageDraw.Draw(img)
     draw.rectangle((x0, y0, x1 - 3, y1 - 1), outline=PLACEHOLDER)
     draw.rectangle((x1 - 2, y0 + 2, x1 - 1, y1 - 3), fill=PLACEHOLDER)
+    date = render_date(PREVIEW_DATE)
+    dx0, dy0 = DATE_BOX[0], DATE_BOX[1]
+    for y in range(DATE_H):
+        for x in range(DATE_W):
+            if date[y * (DATE_W // 8) + x // 8] & (0x80 >> (x % 8)):
+                img.putpixel((dx0 + x, dy0 + y), PLACEHOLDER)
     px = img.load()
     for y in range(H):
         for x in range(W):
@@ -334,6 +389,13 @@ def main():
         else:
             rendered.append((poem.name, info, data))
 
+    # A skipped poem would shift every later poem's number, and so its day on
+    # the device. Stop instead, before touching out/.
+    if failed:
+        for name, reason in failed:
+            print(f"DOES NOT FIT  {name}: {reason}", file=sys.stderr)
+        sys.exit("Nothing written. Fix these or move them to poems_src/does-not-fit/.")
+
     # Clear previous numbered output first: the firmware counts the files in
     # poems/, so a stale 006.bin from an earlier, longer run would be shown.
     bin_dir, png_dir = args.out / "poems", args.out / "previews"
@@ -348,13 +410,12 @@ def main():
         decode_bin(data).save(png_dir / f"{n:03d}.png")
         sheet.append((f"{n:03d}  {name}  ({info})", data))
         print(f"{n:03d}.bin  {name:28s} {info}")
+    (args.out / "dates.bin").write_bytes(dates_bin())
     if sheet:
         contact_sheet(sheet, png_dir / "contact.png")
         print(f"\n{len(sheet)} poems -> {bin_dir}/   previews -> {png_dir}/contact.png")
+        print(f"dates  -> {args.out / 'dates.bin'}   (copy it and poems/ to the card root)")
 
-    for name, reason in failed:
-        print(f"SKIPPED  {name}: {reason}", file=sys.stderr)
-    sys.exit(1 if failed else 0)
 
 
 if __name__ == "__main__":

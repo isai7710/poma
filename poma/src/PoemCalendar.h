@@ -24,4 +24,7 @@ constexpr uint8_t CHANGE_HOUR = 4;  // HARDWARE.md §6: POEM_CHANGE_HOUR
 // also 0, so a device switched on early shows poem 1 until poem 1's day comes.
 int dayNumber(const DateTime &now);
 
+// The calendar date of a day number: 0 is the start date.
+DateTime dateOfDay(int dayNumber);
+
 }  // namespace calendar

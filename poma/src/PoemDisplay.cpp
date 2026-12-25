@@ -8,6 +8,11 @@ const uint8_t PANEL_ROTATION = 2;
 // right. These two numbers must match BATTERY_GLYPH in tools/render_poems.py.
 const int16_t GLYPH_X = 275;
 const int16_t GLYPH_Y = 5;
+
+// The date box, just left of the glyph. Must match DATE_BOX in
+// tools/render_poems.py (x = 275 - 4 - 40, y = 5 - 1).
+const int16_t DATE_X = 231;
+const int16_t DATE_Y = 4;
 }  // namespace
 
 PoemDisplay::PoemDisplay(int8_t dcPin, int8_t resetPin, int8_t csPin,
@@ -33,6 +38,11 @@ void PoemDisplay::drawBatteryGlyph(const BatteryReading &battery) {
   panel_.fillRect(GLYPH_X + 14, GLYPH_Y + 2, 2, 4, EPD_BLACK);  // terminal
   int16_t fill = battery.percent / 10;                          // 0..10 px: one pixel per 10 %
   if (fill > 0) panel_.fillRect(GLYPH_X + 2, GLYPH_Y + 2, fill, 4, EPD_BLACK);
+}
+
+void PoemDisplay::drawDate(DateBitmap &date) {
+  // Non-const for the same reason as drawPoem(): the RAM overload.
+  panel_.drawBitmap(DATE_X, DATE_Y, date.data, DateBitmap::WIDTH, DateBitmap::HEIGHT, EPD_BLACK);
 }
 
 void PoemDisplay::drawError(const char *message) {

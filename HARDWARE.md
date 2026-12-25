@@ -570,7 +570,13 @@ signature.
 
 ## 11. Content Constraint
 
-**Poems must be public domain.** Source from Project Gutenberg. US copyright
-generally means pre-1930 publication is safe. Dickinson, Whitman, Blake,
-Keats, Poe, Rossetti, Hopkins, early Frost and Yeats are all fine.
-Do not scrape contemporary poetry.
+**Poems:** private repo, personal one-off gift, not for distribution.
+Public-domain poems come from Project Gutenberg; poems still in copyright are
+typed or pasted in by the owner from their own sources, never scraped.
+**Keep this repo private.**
+
+New poems go in `poems_inbox/` and are added with `tools/add_poems.py`, which
+appends them to `poems_src/` (`NNNN-author-slug.txt`), refuses any that do not
+fit, and orders them so no author shows two days running. Never renumber or
+reorder `poems_src/`: the device shows poem `day % count`, so only appending
+keeps earlier poems on their days.
